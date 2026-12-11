@@ -32,29 +32,40 @@ final class OverpassClient: PharmacyProviding {
         let body = "data=\(query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? query)"
             .data(using: .utf8)!
 
-        var lastError: Error?
-        for endpoint in endpoints {
-            try Task.checkCancellation()
-            var req = URLRequest(url: endpoint)
-            req.httpMethod = "POST"
-            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            req.httpBody = body
-            req.timeoutInterval = 25
-            do {
-                let (data, response) = try await session.data(for: req)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                    lastError = OverpassError(message: "Overpass responded with an error")
-                    continue
+        // Race every mirror in parallel and take the first that answers — Overpass
+        // instances vary a lot in latency. The task group cancels the losers as
+        // soon as one succeeds.
+        return try await withThrowingTaskGroup(of: [OverpassElement].self) { group in
+            for endpoint in endpoints {
+                group.addTask { [session] in
+                    var req = URLRequest(url: endpoint)
+                    req.httpMethod = "POST"
+                    req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+                    req.httpBody = body
+                    req.timeoutInterval = 20
+                    let (data, response) = try await session.data(for: req)
+                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                        throw OverpassError(message: "Overpass error \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+                    }
+                    return try JSONDecoder().decode(OverpassResponse.self, from: data).elements
                 }
-                let decoded = try JSONDecoder().decode(OverpassResponse.self, from: data)
-                return normalise(decoded.elements, user: center)
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                lastError = error
             }
+            var lastError: Error?
+            // Return the first non-throwing result; remember the last error otherwise.
+            while !group.isEmpty {
+                do {
+                    if let elements = try await group.next() {
+                        group.cancelAll()
+                        return normalise(elements, user: center)
+                    }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    lastError = error
+                }
+            }
+            throw OverpassError(message: lastError?.localizedDescription ?? "All Overpass endpoints failed")
         }
-        throw OverpassError(message: lastError?.localizedDescription ?? "All Overpass endpoints failed")
     }
 
     private func normalise(_ elements: [OverpassElement], user: CLLocationCoordinate2D) -> [Pharmacy] {

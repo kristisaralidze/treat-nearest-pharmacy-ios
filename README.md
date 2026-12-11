@@ -1,5 +1,7 @@
 # Nearest Pharmacy (iOS)
 
+[![CI](https://github.com/kristisaralidze/treat-nearest-pharmacy-ios/actions/workflows/ci.yml/badge.svg)](https://github.com/kristisaralidze/treat-nearest-pharmacy-ios/actions/workflows/ci.yml)
+
 A native SwiftUI app that finds the nearest **open** pharmacy to you, using live
 [OpenStreetMap](https://www.openstreetmap.org) data, MapKit and CoreLocation.
 

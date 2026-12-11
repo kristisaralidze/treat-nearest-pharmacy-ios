@@ -151,7 +151,7 @@ struct ContentView: View {
 
     // MARK: Actions
 
-    private func locate() async {
+    @MainActor private func locate() async {
         geoError = nil
         do {
             let coord = try await location.requestLocation()
@@ -167,7 +167,7 @@ struct ContentView: View {
     private func scheduleSearch(_ q: String) {
         searchTask?.cancel()
         guard q.trimmingCharacters(in: .whitespaces).count >= 3 else { places = []; return }
-        searchTask = Task {
+        searchTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(350))
             if Task.isCancelled { return }
             places = (try? await PlaceSearch.search(q)) ?? []
