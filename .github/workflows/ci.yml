@@ -17,13 +17,17 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.app 2>/dev/null || sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
-      - name: Pick an available iOS simulator
+      - name: Resolve a valid simulator destination
         id: sim
         run: |
-          UDID=$(xcrun simctl list devices available -j \
-            | python3 -c "import json,sys; d=json.load(sys.stdin); print(next(x['udid'] for r in d['devices'].values() for x in r if 'iPhone' in x['name']))")
-          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
-          echo "Using simulator $UDID"
+          # Ask xcodebuild itself which destinations are usable, then take the
+          # first real iOS Simulator (never the "Any iOS Device" placeholder).
+          DEST_ID=$(xcodebuild -project NearestPharmacy.xcodeproj -scheme NearestPharmacy -showdestinations 2>/dev/null \
+            | grep 'platform:iOS Simulator' | grep -v 'placeholder' | head -1 \
+            | sed -E 's/.*id:([0-9A-Fa-f-]+).*/\1/')
+          echo "Resolved simulator id: $DEST_ID"
+          if [ -z "$DEST_ID" ]; then echo "No iOS Simulator destination found"; exit 1; fi
+          echo "dest=$DEST_ID" >> "$GITHUB_OUTPUT"
 
       - name: Build & test
         run: |
@@ -31,7 +35,7 @@ jobs:
           xcodebuild test \
             -project NearestPharmacy.xcodeproj \
             -scheme NearestPharmacy \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.dest }}" \
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO \
-            | tail -80
+            | tail -120
