@@ -13,13 +13,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode 16
+      # Use the runner's default Xcode: its SDK and installed simulator runtimes
+      # match, and it reads the project format. (Pinning an older Xcode caused an
+      # SDK/runtime mismatch during asset compilation.)
+      - name: Xcode & runtimes
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.app 2>/dev/null || sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
+          xcrun simctl list runtimes | grep iOS || true
 
-      # Compile the app AND the test bundle for a generic simulator — this is the
-      # authoritative "does it build" check and needs no booted device.
       - name: Build (app + tests)
         run: |
           set -o pipefail
@@ -28,19 +29,13 @@ jobs:
             -scheme NearestPharmacy \
             -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO \
-            | xcbeautify 2>/dev/null || xcodebuild build-for-testing \
-              -project NearestPharmacy.xcodeproj -scheme NearestPharmacy \
-              -destination 'generic/platform=iOS Simulator' -configuration Debug \
-              CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO
 
-      # Run the unit tests on whatever iPhone simulator the runner provides.
       - name: Test
         run: |
           set -o pipefail
           DEVICE=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9][0-9A-Za-z ]*' | head -1 | xargs)
           echo "Testing on: ${DEVICE:-iPhone 16}"
-          xcrun simctl boot "${DEVICE:-iPhone 16}" 2>/dev/null || true
           xcodebuild test-without-building \
             -project NearestPharmacy.xcodeproj \
             -scheme NearestPharmacy \
