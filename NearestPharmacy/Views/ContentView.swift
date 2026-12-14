@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var geoError: String?
     @State private var searchTask: Task<Void, Never>?
     @State private var showMap = false
+    @State private var isLocating = false
 
     var body: some View {
         NavigationStack {
@@ -41,13 +42,13 @@ struct ContentView: View {
             Button {
                 Task { await locate() }
             } label: {
-                Label(location.isRequesting ? L10n.t("locating") : L10n.t("useMyLocation"),
+                Label(isLocating ? L10n.t("locating") : L10n.t("useMyLocation"),
                       systemImage: "location.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .disabled(location.isRequesting)
+            .disabled(isLocating)
 
             TextField(L10n.t("searchPlaceholder"), text: $query)
                 .textFieldStyle(.roundedBorder)
@@ -153,6 +154,8 @@ struct ContentView: View {
 
     @MainActor private func locate() async {
         geoError = nil
+        isLocating = true
+        defer { isLocating = false }
         do {
             let coord = try await location.requestLocation()
             model.search(around: coord, label: L10n.t("useMyLocation"))

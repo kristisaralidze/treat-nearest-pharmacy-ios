@@ -9,6 +9,7 @@ on:
 jobs:
   build-test:
     runs-on: macos-15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -17,25 +18,31 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.app 2>/dev/null || sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
-      - name: Resolve a valid simulator destination
-        id: sim
-        run: |
-          # Ask xcodebuild itself which destinations are usable, then take the
-          # first real iOS Simulator (never the "Any iOS Device" placeholder).
-          DEST_ID=$(xcodebuild -project NearestPharmacy.xcodeproj -scheme NearestPharmacy -showdestinations 2>/dev/null \
-            | grep 'platform:iOS Simulator' | grep -v 'placeholder' | head -1 \
-            | sed -E 's/.*id:([0-9A-Fa-f-]+).*/\1/')
-          echo "Resolved simulator id: $DEST_ID"
-          if [ -z "$DEST_ID" ]; then echo "No iOS Simulator destination found"; exit 1; fi
-          echo "dest=$DEST_ID" >> "$GITHUB_OUTPUT"
-
-      - name: Build & test
+      # Compile the app AND the test bundle for a generic simulator — this is the
+      # authoritative "does it build" check and needs no booted device.
+      - name: Build (app + tests)
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project NearestPharmacy.xcodeproj \
             -scheme NearestPharmacy \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.dest }}" \
+            -destination 'generic/platform=iOS Simulator' \
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO \
-            | tail -120
+            | xcbeautify 2>/dev/null || xcodebuild build-for-testing \
+              -project NearestPharmacy.xcodeproj -scheme NearestPharmacy \
+              -destination 'generic/platform=iOS Simulator' -configuration Debug \
+              CODE_SIGNING_ALLOWED=NO
+
+      # Run the unit tests on whatever iPhone simulator the runner provides.
+      - name: Test
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9][0-9A-Za-z ]*' | head -1 | xargs)
+          echo "Testing on: ${DEVICE:-iPhone 16}"
+          xcrun simctl boot "${DEVICE:-iPhone 16}" 2>/dev/null || true
+          xcodebuild test-without-building \
+            -project NearestPharmacy.xcodeproj \
+            -scheme NearestPharmacy \
+            -destination "platform=iOS Simulator,name=${DEVICE:-iPhone 16}" \
+            CODE_SIGNING_ALLOWED=NO

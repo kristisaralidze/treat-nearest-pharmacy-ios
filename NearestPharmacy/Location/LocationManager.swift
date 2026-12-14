@@ -1,10 +1,9 @@
 import Foundation
 import CoreLocation
 
-/// Wraps CLLocationManager as an async, `@Observable` state machine. A single
+/// Wraps CLLocationManager as an async state machine. A single
 /// `requestLocation()` call either returns a coordinate or throws a typed error
 /// the UI can message precisely (denied vs unavailable).
-@Observable
 final class LocationManager: NSObject, CLLocationManagerDelegate {
     enum LocationError: LocalizedError {
         case denied, unavailable
@@ -19,7 +18,6 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var continuation: CheckedContinuation<CLLocationCoordinate2D, Error>?
 
-    private(set) var isRequesting = false
 
     override init() {
         super.init()
@@ -30,8 +28,6 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     /// Request a one-shot fix. Prompts for permission if needed.
     @MainActor
     func requestLocation() async throws -> CLLocationCoordinate2D {
-        isRequesting = true
-        defer { isRequesting = false }
         let status = manager.authorizationStatus
         if status == .denied || status == .restricted { throw LocationError.denied }
         if status == .notDetermined { manager.requestWhenInUseAuthorization() }
